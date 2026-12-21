@@ -68,6 +68,10 @@ table{width:100%;border-collapse:collapse;font-size:15px}
 @keyframes pulse{40%{transform:scale(1.15);background:#e7f6ec}}
 .fly{position:fixed;z-index:60;pointer-events:none;font:700 24px Atma,sans-serif;color:var(--ok);text-shadow:0 0 3px #fff,0 0 3px #fff}
 .btns{display:flex;gap:6px}
+.cap{font-size:13px;color:var(--mute);margin:0 0 3px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .bx{background:#fff;border:2px solid var(--ink);border-radius:10px;padding:16px;max-width:360px;width:100%}
+.modal p{margin:0 0 10px;font-weight:600}
 .err{color:var(--red);min-height:1.5em;margin:0 0 8px}
 @media (prefers-reduced-motion:reduce){.card.front{animation:none}.slot{transition:none}}
 </style>
@@ -121,7 +125,8 @@ function flyScores(key) {
   const ids = S.order, pts = S.hist["r" + S.round] || [], rd = S.round;
   ids.forEach((id, x) => {
     const add = pts[x] || 0, from = $("pt" + x), to = $("sb" + x);
-    if (!add || !from || !to) return;
+    if (!add) { const v0 = $("sv" + x); if (v0) v0.textContent = "0"; return; }
+    if (!from || !to) return;
     const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
     const f = document.createElement("div"); f.className = "fly"; f.textContent = "+" + add;
     f.style.left = (a.left + a.width / 2) + "px"; f.style.top = a.top + "px";
@@ -132,7 +137,7 @@ function flyScores(key) {
       f.remove();
       const v = $("sv" + x), box = $("sb" + x);
       if (!v || !S || S.round !== rd) return;
-      const end = sumFor(x); countUp(v, end - add, end);
+      countUp(v, 0, add);
       box.classList.remove("pulse"); void box.offsetWidth; box.classList.add("pulse");
       tone(880, 0, .12, "sine", .15);
     };
@@ -195,6 +200,14 @@ function enter(c) {
   hb = setInterval(() => { if (room && S && S.players && S.players[me]) api(`${room}/players/${me}/ping`, "PUT", Date.now()).catch(() => {}); }, 5000);
 }
 function exitRoom(msg) { clearInterval(timer); clearInterval(hb); ls.del("cp_room"); room = null; home(msg); }
+function askLeave() {
+  if (document.querySelector(".modal")) return;
+  const m = document.createElement("div"); m.className = "modal";
+  m.innerHTML = `<div class="bx" role="dialog" aria-modal="true"><p>রুম ছাড়বেন?</p>${S && S.phase !== "lobby" ? '<p class="sub">আপনি বের হলে খেলা থেমে যাবে, বাকিরা লবিতে ফিরে যাবে।</p>' : ""}<button id="ly">হ্যাঁ, ছাড়ুন</button><button class="alt" id="ln">না, থাকব</button></div>`;
+  document.body.appendChild(m);
+  m.querySelector("#ln").onclick = () => m.remove();
+  m.querySelector("#ly").onclick = () => { m.remove(); leave(); };
+}
 async function leave() {
   try { if (room && S && S.players && S.players[me]) await dropPlayer(me); } catch (e) {}
   exitRoom();
@@ -267,7 +280,9 @@ function render() {
       `<tr class="sum"><td>মোট</td>${ids.map((_, x) => `<td>${sumFor(x)}</td>`).join("")}</tr></table>`
     : `<table><tr><td style="padding:10px;color:var(--mute)">এখনো কোনো রাউন্ড হয়নি</td></tr></table>`;
   const key = room + ":" + S.round, pend = res && !animDone[key];
-  const boxes = ids.map((id, x) => `<div class="sbx${id === me ? " me" : ""}" id="sb${x}"><small>${esc(nameOf(id))}</small><b id="sv${x}">${sumFor(x) - (pend ? (S.hist["r" + S.round][x] || 0) : 0)}</b></div>`).join("");
+  const sr = pend ? S.round - 1 : (S.hist && S.hist["r" + S.round] ? S.round : S.round - 1);
+  const lastPts = x => ((S.hist || {})["r" + sr] || [])[x] || 0;
+  const boxes = ids.map((id, x) => `<div class="sbx${id === me ? " me" : ""}" id="sb${x}"><small>${esc(nameOf(id))}</small><b id="sv${x}">${lastPts(x)}</b></div>`).join("");
   const cards = ids.map((id, x) => {
     const r = role(id), up = !!r && !shf && (res || r === "babu" || r === "police" || id === me);
     const mine = id === me ? " me" : "";
@@ -288,8 +303,8 @@ function render() {
   } else st = `<b>${esc(nameOf(babu))}</b> বাবু, <b>${esc(nameOf(police))}</b> পুলিশ।<br>` + (canPick ? `আপনি পুলিশ। ${NAME[target]} কে? ঢাকা দুইটা কাগজের একটা ছুঁয়ে ধরুন।` : `${esc(nameOf(police))} ${NAME[target]} খুঁজছে…`);
   const showBtn = (nxt === me || isHost) && (S.phase === "ready" || res);
   app.innerHTML = `<h1>চোর পুলিশ ডাকাত বাবু</h1>
-    <div class="bar"><b>স্কোর বোর্ড</b><span class="tag">রুম ${esc(room)}</span><span class="btns"><button class="alt sm" id="mt">${muted ? "🔇" : "🔊"}</button><button class="alt sm" id="tb">টোটাল</button></span></div>
-    <div class="sb">${boxes}</div>${showTot ? totalHtml(ids, hist.length, sheet) : ""}<div class="st">${st}</div>
+    <div class="bar"><b>স্কোর বোর্ড</b><span class="tag" style="text-align:center">রুম ${esc(room)}<br>${hist.length} রাউন্ড হয়েছে</span><span class="btns"><button class="alt sm" id="mt">${muted ? "🔇" : "🔊"}</button><button class="alt sm" id="tb">টোটাল</button></span></div>
+    <div class="cap">শেষ রাউন্ডের স্কোর</div><div class="sb">${boxes}</div>${showTot ? totalHtml(ids, hist.length, sheet) : ""}<div class="st">${st}</div>
     <div class="board${shf || back ? " gather" : ""}">${cards}</div>
     ${showBtn ? `<button id="act">${nxt === me ? "কাগজ সাফল করুন" : "হোস্ট হিসেবে সাফল করুন"}</button>` : ""}
     <button class="alt" id="lv">রুম ছাড়ুন</button>`;
@@ -298,7 +313,7 @@ function render() {
   const sk = key + ":" + S.phase;
   if (sk !== lastSnd) { lastSnd = sk; if (shf) rustle(); else if (res) (okG ? winSnd : loseSnd)(); }
   if (pend) setTimeout(() => flyScores(key), 1300);
-  $("lv").onclick = leave;
+  $("lv").onclick = askLeave;
   $("tb").onclick = () => { showTot = !showTot; render(); };
   if (showBtn) $("act").onclick = shuffle;
   if (back) requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector(".board"); if (b) b.classList.remove("gather"); }));
@@ -320,7 +335,7 @@ function totalHtml(ids, n, sheet) {
   const lab = ["১ম", "২য়", "৩য়", "৪র্থ"];
   return `<div class="tot"><h3>টোটাল স্কোর${n ? " (" + n + " রাউন্ড)" : ""}</h3>` + order.map((x, k) => {
     const w = n && k === 0, l = n && k === order.length - 1 && tot[x] < tot[order[0]];
-    return `<div class="row ${w ? "w" : ""}"><span>${lab[k]} · ${esc(nameOf(ids[x]))}${w ? " (সবার আগে)" : l ? " (সবার শেষে)" : ""}</span><b>${tot[x]}</b></div>`;
+    return `<div class="row ${w ? "w" : ""}"><span>${lab[k]} · ${esc(nameOf(ids[x]))}${w ? " 🏆 বিজয়ী" : l ? " (সবার শেষে)" : ""}</span><b>${tot[x]}</b></div>`;
   }).join("") + `<h3 style="margin-top:10px">রাউন্ড অনুযায়ী হিসাব</h3><div class="sheet" id="sheet">${sheet}</div></div>`;
 }
 
@@ -332,7 +347,7 @@ function lobby() {
     <p class="sub">${p.length}/৪ জন এসেছে</p>
     ${isHost ? `<button id="st" ${p.length < 4 ? "disabled" : ""}>খেলা শুরু</button>` : `<p class="sub">হোস্ট শুরু করার অপেক্ষা…</p>`}
     <button class="alt" id="lv">রুম ছাড়ুন</button>`;
-  $("lv").onclick = leave;
+  $("lv").onclick = askLeave;
   if (isHost) $("st").onclick = () => write({ phase: "ready", order: p.map(x => x[0]), round: 0, hist: null, notice: null });
 }
 
